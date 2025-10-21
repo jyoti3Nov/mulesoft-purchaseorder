@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xml-module="http://www.mulesoft.org/schema/mule/xml-module"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/xml-module http://www.mulesoft.org/schema/mule/xml-module/current/mule-xml-module.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd">
+
+	    <configuration-properties file="properties/dev.properties"/>
+	<http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config" doc:id="ee9dfd9e-d2a9-4c8b-a402-6f33de84b6ce" >
+		<http:listener-connection host="localhost" port="8082" />
+	</http:listener-config>
+	<azure-service-bus-messaging:config name="Azure_Service_Bus_Messaging_Connector_Config" doc:name="Azure Service Bus Messaging Connector Config" doc:id="dc677946-7366-4088-9579-1e35c0542996" >
+		<azure-service-bus-messaging:sas-connection namespace="${servicebus.namespace}" sharedAccessKeyName="${servicebus.keyname}" sharedAccessKey="${servicebus.key}" />
+	</azure-service-bus-messaging:config>
+	<flow name="purchaseorderFlow" doc:id="cc72f7fc-7b4a-4a43-a28b-38b531141bf9" >
+		<http:listener doc:name="PurchaseOrderListener" doc:id="9119c230-e509-4791-a51c-e5e7d891b267" config-ref="HTTP_Listener_config" path="/purchaseorder" allowedMethods="POST"/>
+		<xml-module:validate-schema doc:name="PO Schema Validation" doc:id="cc333b78-6269-457e-ab68-328a24cf9ad8" schemas="purchaseorder.xsd"/>
+		<xml-module:xslt-transform doc:name="PO xslt transform" doc:id="8b5d6655-df79-4128-a42a-c9f47225ccb6">
+			<xml-module:xslt ><![CDATA[<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet version="1.0"
+  xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+
+  <xsl:output method="xml" indent="yes"/>
+
+  <!-- Root -->
+  <xsl:template match="/PurchaseOrder">
+    <EnrichedPO>
+      <Id><xsl:value-of select="OrderId"/></Id>
+      <Customer><xsl:value-of select="CustomerId"/></Customer>
+      <Date><xsl:value-of select="OrderDate"/></Date>
+      <Lines>
+        <xsl:for-each select="Items/Item">
+          <Line>
+            <SKU><xsl:value-of select="Sku"/></SKU>
+            <Quantity><xsl:value-of select="Qty"/></Quantity>
+            <UnitPrice><xsl:value-of select="UnitPrice"/></UnitPrice>
+            <LineTotal>
+              <xsl:value-of select="Qty * UnitPrice"/>
+            </LineTotal>
+          </Line>
+        </xsl:for-each>
+      </Lines>
+      <!-- intentionally omit Notes -->
+    </EnrichedPO>
+  </xsl:template>
+
+</xsl:stylesheet>]]></xml-module:xslt>
+		</xml-module:xslt-transform>
+		<ee:transform doc:name="Transform Message" doc:id="b61e25f8-2bbc-41d5-b6d2-8672c387106a" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+
+var enrichedXml = read(payload, "application/xml")
+var guid = uuid() as String
+var lineVal = enrichedXml.EnrichedPO.Lines.Line default []
+var linesArr =
+    if (lineVal is Array)
+        lineVal
+    else
+        [lineVal]
+
+---
+{
+  poId: enrichedXml.EnrichedPO.Id as String,
+  customer: enrichedXml.EnrichedPO.Customer as String,
+  date: enrichedXml.EnrichedPO.Date as String,
+  lines: linesArr map (l) -> {
+    sku: l.SKU as String,
+    qty: l.Quantity as Number,
+    unitPrice: l.UnitPrice as Number,
+    lineTotal: l.LineTotal as Number
+  },
+  totalAmount: linesArr reduce ((acc, l) -> acc + (l.LineTotal as Number)) default 0,
+  receivedAt: now() as String {format: "yyyy-MM-dd'T'HH:mm:ssXXX"},
+  traceId: guid
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<azure-service-bus-messaging:send destinationName="orders-queue" doc:name="SendToASB" doc:id="cfbc029d-3349-4890-bd1a-99758a68ccab" config-ref="Azure_Service_Bus_Messaging_Connector_Config"/>
+		<ee:transform doc:name="Transform Message" doc:id="4c4d0ed0-773d-42e2-b702-bf770bab08df" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "accepted",
+  traceId: payload.traceId,
+  queuedTo: "orders-inbound"
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="cc843de2-5a34-4944-910f-7c259349529c" type="XML-MODULE:INVALID_SCHEMA">
+				<ee:transform doc:name="Transform Message" doc:id="e0c30313-83d7-4aec-8551-4d09d464d983" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "invalid_payload",
+  message: "XML failed XSD validation",
+  details: error.description default ""
+}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-propagate>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="4b4c539d-fd96-40b8-bde7-a5b256a3469d" type="ANY">
+				<ee:transform doc:name="Transform Message" doc:id="fb38148d-e1a6-4f6b-80c0-33250f6d8e67" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "error",
+  message: error.description default "Internal error",
+  trace: error.detailedDescription default ""
+}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>
