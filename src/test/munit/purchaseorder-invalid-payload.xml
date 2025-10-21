@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+		http://www.mulesoft.org/schema/mule/munit-tools  http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+	<munit:config name="purchaseorder-test-suite.xml" />
+	<munit:test name="purchaseorder-invalid-payload" doc:id="f3fb0b78-ab40-4e8f-a3cb-8e244a3ceaef" description="Invalid Purchase Order">
+		<munit:execution >
+			<flow-ref name="purchaseorderFlow" doc:id="fcd4ce0e-eccb-4fa5-a44d-8acc69f99362"> 
+			<munit:payload> value=<![CDATA[
+        <PurchaseOrder>
+          <CustomerId>C-1001</CustomerId>
+          <OrderDate>2025-10-21</OrderDate>
+          <Items>
+            <Item><Sku>ABC-1</Sku><Qty>2</Qty><UnitPrice>19.99</UnitPrice></Item>
+            <Item><Sku>XYZ-7</Sku><Qty>1</Qty><UnitPrice>99.00</UnitPrice></Item>
+          </Items>
+          <Notes>rush delivery</Notes>
+        </PurchaseOrder>
+      ]]> mimeType="application/xml"
+      </munit:payload>
+			</flow-ref>
+		</munit:execution>
+		  <munit:validation>
+    <munit-tools:assert-that expression="#[payload.status]" is="#[equalTo('invalid_payload')]" />
+  </munit:validation>
+	</munit:test>
+
+
+</mule>

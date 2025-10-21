@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <munit:config name="purchaseorder-test-suite"/>
+	<munit:test name="purchaseorder-valid-payload" description="Valid Purchase Order">
+
+    <munit:execution >
+			<munit:set-event doc:name="Set Event" doc:id="1c14a836-3ea1-4ab2-8f79-9ee25d457a21" >
+				<munit:payload value="&#10;&lt;PurchaseOrder&gt;&#10;  &lt;OrderId&gt;PO-9001&lt;/OrderId&gt;&#10;  &lt;CustomerId&gt;C-1001&lt;/CustomerId&gt;&#10;  &lt;OrderDate&gt;2025-10-21&lt;/OrderDate&gt;&#10;  &lt;Items&gt;&#10;    &lt;Item&gt;&lt;Sku&gt;ABC-1&lt;/Sku&gt;&lt;Qty&gt;2&lt;/Qty&gt;&lt;UnitPrice&gt;19.99&lt;/UnitPrice&gt;&lt;/Item&gt;&#10;    &lt;Item&gt;&lt;Sku&gt;XYZ-7&lt;/Sku&gt;&lt;Qty&gt;1&lt;/Qty&gt;&lt;UnitPrice&gt;99.00&lt;/UnitPrice&gt;&lt;/Item&gt;&#10;  &lt;/Items&gt;&#10;  &lt;Notes&gt;rush delivery&lt;/Notes&gt;&#10;&lt;/PurchaseOrder&gt;&#10;'''" encoding="UTF-8" mediaType="application/xml" />
+			</munit:set-event>
+			<ee:transform doc:name="Transform Message" doc:id="3660f70e-14cb-45e5-9f0e-a2f1a724eb03" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+{
+  PurchaseOrder: {
+    OrderId: "PO-9001",
+    CustomerId: "C-1001",
+    OrderDate: "2025-10-21",
+    Items: {
+      Item: [
+        { Sku: "ABC-1", Qty: 2, UnitPrice: 19.99 },
+        { Sku: "XYZ-7", Qty: 1, UnitPrice: 99.00 }
+      ]
+    },
+    Notes: "rush delivery"
+  }
+}
+]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<flow-ref doc:name="Flow Reference" doc:id="5915ac08-0156-4cf9-8adc-b4025e0babde" name="purchaseorderFlow"/>
+		</munit:execution>
+		<munit:validation>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('accepted')]" message="Payload should not be null"/>
+    </munit:validation>
+  </munit:test>
+</mule>
